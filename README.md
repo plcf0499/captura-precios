@@ -1,9 +1,7 @@
 # captura-precios
 
 Captura diaria de los precios que publican en línea cuatro supermercados de Lima (Plaza Vea,
-Wong, Metro y Tottus), para un proyecto académico del Programa de Extensión Universitaria en
-Ciencia del Dato (PEU-CD 2026). Los precios capturados **no se publican aquí**: se guardan en
-el repositorio privado del proyecto.
+Wong, Metro y Tottus).
 
 ## Cómo captura
 

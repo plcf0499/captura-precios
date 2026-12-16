@@ -26,10 +26,20 @@ def _capturar(args: argparse.Namespace) -> int:
     return codigo
 
 
-def _registro(_: argparse.Namespace) -> int:
+def _registro(args: argparse.Namespace) -> int:
     from captura_precios.registro import main
 
-    return main()
+    return main(args.fecha, args.estricto)
+
+
+def _consolidar(args: argparse.Namespace) -> int:
+    from pathlib import Path
+
+    from captura_precios.consolidar import consolidar
+
+    for linea in consolidar(Path(args.origen), Path(args.destino)):
+        print(linea)
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -39,8 +49,14 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--tienda")
     c.add_argument("--max-hojas", type=int)
     c.set_defaults(func=_capturar)
-    r = sub.add_parser("registro", help="registra días y tiendas capturados")
+    r = sub.add_parser("registro", help="registra días y tiendas capturados y revisa un día")
+    r.add_argument("--fecha", help="AAAA-MM-DD; por defecto, hoy en Lima")
+    r.add_argument("--estricto", action="store_true", help="sale con 1 si el día está incompleto")
     r.set_defaults(func=_registro)
+    k = sub.add_parser("consolidar", help="copia la captura al almacén sin pisar una mejor")
+    k.add_argument("origen", help="carpeta …/ipc/parquet de la corrida")
+    k.add_argument("destino", help="carpeta …/ipc/parquet del almacén")
+    k.set_defaults(func=_consolidar)
     args = p.parse_args(argv)
     return args.func(args)
 

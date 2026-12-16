@@ -1,10 +1,16 @@
-"""Registro de días y tiendas capturados, con alerta si una tienda trae pocos productos.
+"""Registro de días y tiendas capturados, con control del día.
 
-Escribe ``$DATA_DIR/ipc/registro_capturas.csv`` y avisa ``BAJO`` si una tienda del día tiene
-menos del 85 % de los productos de referencia (captura del 15 dic 2026).
+Escribe ``$DATA_DIR/ipc/registro_capturas.csv`` y revisa una fecha (por defecto, hoy en Lima):
+cada tienda debe estar y traer al menos el 85 % de los productos de referencia (captura del
+15 dic 2026). Con ``estricto`` devuelve 1 si falta una tienda o alguna queda ``BAJO``, para que
+el flujo termine en rojo y GitHub avise por correo.
 """
 
+from __future__ import annotations
+
 import csv
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 import pyarrow.parquet as pq
 
@@ -14,29 +20,37 @@ REFERENCIA_15DIC = {"metro": 13028, "plaza_vea": 10556, "tottus": 9131, "wong": 
 UMBRAL = 0.85
 
 
-def main() -> int:
+def hoy_lima() -> str:
+    return datetime.now(ZoneInfo("America/Lima")).date().isoformat()
+
+
+def main(fecha: str | None = None, estricto: bool = False) -> int:
+    fecha = fecha or hoy_lima()
     base = DATA_DIR / "parquet" / "observaciones"
     filas = []
     for archivo in sorted(base.glob("fecha=*/tienda=*/parte.parquet")):
-        fecha = archivo.parent.parent.name.split("=", 1)[1]
+        f = archivo.parent.parent.name.split("=", 1)[1]
         tienda = archivo.parent.name.split("=", 1)[1]
         n = pq.ParquetFile(archivo).metadata.num_rows
         ref = REFERENCIA_15DIC.get(tienda)
         estado = "sin_referencia" if not ref else ("ok" if n >= UMBRAL * ref else "BAJO")
-        filas.append({"fecha": fecha, "tienda": tienda, "filas": n,
+        filas.append({"fecha": f, "tienda": tienda, "filas": n,
                       "referencia_15dic": ref or "", "estado": estado})
     salida = DATA_DIR / "registro_capturas.csv"
     salida.parent.mkdir(parents=True, exist_ok=True)
-    with salida.open("w", encoding="utf-8", newline="") as f:
-        w = csv.DictWriter(f, ["fecha", "tienda", "filas", "referencia_15dic", "estado"])
+    with salida.open("w", encoding="utf-8", newline="") as fh:
+        w = csv.DictWriter(fh, ["fecha", "tienda", "filas", "referencia_15dic", "estado"])
         w.writeheader()
         w.writerows(filas)
-    if filas:
-        ultima = max(f["fecha"] for f in filas)
-        del_dia = [f for f in filas if f["fecha"] == ultima]
-        for f in del_dia:
-            print(f"{f['fecha']} {f['tienda']}: {f['filas']} filas (ref. {f['referencia_15dic']}) -> {f['estado']}")
-        for t in sorted(set(REFERENCIA_15DIC) - {f["tienda"] for f in del_dia}):
-            print(f"{ultima} {t}: SIN CAPTURA")
-    print(f"Registro: {len(filas)} filas")
-    return 0
+    del_dia = {f["tienda"]: f for f in filas if f["fecha"] == fecha}
+    problemas = 0
+    for tienda in sorted(REFERENCIA_15DIC):
+        f = del_dia.get(tienda)
+        if f is None:
+            print(f"{fecha} {tienda}: SIN CAPTURA")
+            problemas += 1
+        else:
+            print(f"{fecha} {tienda}: {f['filas']} filas (ref. {f['referencia_15dic']}) -> {f['estado']}")
+            problemas += f["estado"] == "BAJO"
+    print(f"Registro: {len(filas)} filas · {fecha}: {'completo' if not problemas else f'{problemas} problema(s)'}")
+    return 1 if (estricto and problemas) else 0

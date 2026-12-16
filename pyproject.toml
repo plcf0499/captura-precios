@@ -13,6 +13,9 @@ dependencies = [
     "zstandard>=0.23",
 ]
 
+[dependency-groups]
+dev = ["pytest>=8.3"]
+
 [build-system]
 requires = ["uv_build>=0.8,<0.14"]
 build-backend = "uv_build"

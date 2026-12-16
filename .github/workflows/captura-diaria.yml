@@ -1,4 +1,5 @@
-# Captura diaria de precios (07:00 de Lima = 12:00 UTC).
+# Captura diaria de precios (07:13 de Lima = 12:13 UTC; fuera de la hora en punto, cuando
+# GitHub retrasa más los flujos programados).
 #
 # Este repositorio es público para usar los minutos gratuitos de GitHub Actions, pero los precios
 # NO se publican: se envían a un repositorio privado (variable DESTINO, rama `datos`) con el
@@ -11,7 +12,7 @@ name: Captura diaria
 
 on:
   schedule:
-    - cron: "0 12 * * *"
+    - cron: "13 12 * * *"
   workflow_dispatch:
     inputs:
       prueba:
@@ -33,7 +34,7 @@ env:
 jobs:
   captura:
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: 220
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
@@ -42,15 +43,19 @@ jobs:
 
       - name: Plaza Vea
         continue-on-error: true
+        timeout-minutes: 45
         run: uv run python -m captura_precios capturar --tienda plaza_vea ${{ inputs.prueba && '--max-hojas 3' || '' }}
       - name: Wong
         continue-on-error: true
+        timeout-minutes: 45
         run: uv run python -m captura_precios capturar --tienda wong ${{ inputs.prueba && '--max-hojas 3' || '' }}
       - name: Metro
         continue-on-error: true
+        timeout-minutes: 45
         run: uv run python -m captura_precios capturar --tienda metro ${{ inputs.prueba && '--max-hojas 3' || '' }}
       - name: Tottus
         continue-on-error: true
+        timeout-minutes: 45
         run: uv run python -m captura_precios capturar --tienda tottus ${{ inputs.prueba && '--max-hojas 3' || '' }}
 
       - name: Enviar al repositorio privado
@@ -60,6 +65,10 @@ jobs:
         run: |
           if [ -z "$DESTINO_TOKEN" ]; then echo "::error::Falta el secreto DESTINO_TOKEN"; exit 1; fi
           url="https://x-access-token:${DESTINO_TOKEN}@github.com/${DESTINO}.git"
+          # Primero, ¿hay acceso? (token vencido o sin permiso ≠ rama inexistente)
+          if ! git ls-remote "$url" >/dev/null 2>&1; then
+            echo "::error::Sin acceso a ${DESTINO}: revisar o renovar el secreto DESTINO_TOKEN"; exit 1
+          fi
           if git ls-remote --exit-code --heads "$url" datos >/dev/null 2>&1; then
             git clone --quiet --depth 1 --branch datos "$url" almacen
           else
@@ -68,7 +77,8 @@ jobs:
             printf '# Rama de datos\n\nCaptura diaria de precios del piloto IPC, enviada por el repositorio público captura-precios. El código está en main.\n' > almacen/README.md
           fi
           mkdir -p almacen/datos/ipc/parquet
-          cp -r data/ipc/parquet/. almacen/datos/ipc/parquet/
+          # No pisa una captura mejor ya guardada del mismo día y tienda (p. ej. un reintento parcial).
+          uv run python -m captura_precios consolidar data/ipc/parquet almacen/datos/ipc/parquet | tee -a "$GITHUB_STEP_SUMMARY"
           DATA_DIR="$PWD/almacen/datos" uv run python -m captura_precios registro | tee -a "$GITHUB_STEP_SUMMARY"
           cd almacen
           git config user.name "captura-precios[bot]"
@@ -78,9 +88,16 @@ jobs:
           git commit --quiet -m "captura $(date -u +%F)"
           for intento in 1 2 3; do
             git push --quiet origin datos && exit 0
-            git pull --quiet --rebase origin datos || true
+            # Otro envío ganó: se rebasa; si hay conflicto se aborta sin forzar nada.
+            git pull --quiet --rebase origin datos || { git rebase --abort || true; echo "::error::Conflicto con la rama datos"; exit 1; }
           done
           exit 1
+
+      # Después de guardar lo que haya: el día debe tener las 4 tiendas y ninguna BAJO. Si no,
+      # el flujo termina en rojo y GitHub avisa por correo (lo capturado ya quedó guardado).
+      - name: Control del día
+        if: ${{ !inputs.prueba }}
+        run: DATA_DIR="$PWD/almacen/datos" uv run python -m captura_precios registro --estricto
 
       - name: Resumen (sin precios)
         if: always()

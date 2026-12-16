@@ -1,0 +1,18 @@
+[project]
+name = "captura-precios"
+version = "0.1.0"
+description = "Captura diaria de precios publicados por supermercados en línea de Lima (proyecto académico PEU-CD 2026)"
+requires-python = ">=3.12"
+dependencies = [
+    "httpx>=0.27",
+    "pyarrow>=18",
+    "pyyaml>=6.0",
+    "structlog>=24.4",
+    "tenacity>=9.0",
+    "tzdata>=2024.1",
+    "zstandard>=0.23",
+]
+
+[build-system]
+requires = ["uv_build>=0.8,<0.14"]
+build-backend = "uv_build"

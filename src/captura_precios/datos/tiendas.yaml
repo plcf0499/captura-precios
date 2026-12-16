@@ -1,0 +1,84 @@
+# Tiendas que se capturan (plan IPC, F0.5). Fuentes: docs/ipc/fuentes-vtex.md (sondeo 10 nov 2026)
+# y docs/ipc/fuentes-tottus.md (sondeo 11 nov 2026).
+#
+# en_indice: las tiendas del informe (Plaza Vea, Tottus, Metro y Wong). Makro es mayorista,
+# comparte catálogo con Plaza Vea y no estaba en el plan: no entra al índice (decisión del
+# 11 nov, especificacion-indice.md §2) y desde el 17 nov ya no se captura (activa: false). Lo
+# capturado hasta el 17 nov queda archivado.
+#
+# Zona: el sondeo verificó que el código postal / regionId NO cambia el precio en ninguna de
+# estas tiendas; el precio es único por canal de venta en línea. Por eso la «zona» es una
+# etiqueta del canal, no una dirección. Si eso cambia, se cambia la etiqueta y queda un corte.
+#
+# Categorías: solo el núcleo IPC (divisiones 01 y 02, limpieza de la 05 y cuidado personal de
+# la 12). Lo «ampliado» (decohogar, belleza, bebé) se agrega si el matching lo pide.
+# Vivanda queda fuera: su robots.txt prohíbe /api/.
+
+tiendas:
+  plaza_vea:
+    base_url: https://www.plazavea.com.pe
+    zona: "Lima Metropolitana - canal en línea sc=1"
+    canal: "sc=1"
+    sc: 1
+    filtros: ["sellerId:1"]  # sin esto entra el marketplace («Marcas Aliadas»)
+    categorias: ["77", "814", "621", "493", "431", "845", "2", "210", "478", "1073", "4180", "399", "297"]
+    excluir: ["1080"]  # Canastas Navideñas: paquetes, no productos de la canasta
+    pausa_s: 1.0
+
+  makro:
+    base_url: https://www.makro.plazavea.com.pe
+    zona: "Lima Metropolitana - canal en línea sc=9"
+    canal: "sc=9"
+    sc: 9
+    filtros: ["sellerId:1"]
+    categorias: ["77", "814", "621", "493", "431", "845", "2", "210", "478", "1073", "4180", "399", "297"]
+    excluir: ["1080"]
+    pausa_s: 1.0
+    en_indice: false
+    activa: false  # 17 nov: se deja de capturar
+
+  wong:
+    base_url: https://www.wong.pe
+    zona: "Lima Metropolitana - canal en línea sc=70"
+    canal: "sc=70"
+    sc: 70  # sc=1 responde 401
+    categorias: ["800", "1200", "1400", "1700", "1800", "1001253", "1001327", "1001374", "1001436", "1001402", "2100", "1900", "2200"]
+    pausa_s: 1.0
+
+  metro:
+    base_url: https://www.metro.pe
+    zona: "Lima Metropolitana - canal en línea sc=1"
+    canal: "sc=1"
+    sc: 1
+    categorias: ["800", "1200", "1400", "1700", "1800", "1001253", "1001327", "1001374", "1001436", "1001402", "2100", "1900", "2200"]
+    pausa_s: 1.0
+
+  tottus:
+    plataforma: falabella  # no es VTEX: páginas de lista de Next.js (ipc/captura/tottus.py)
+    base_url: https://www.tottus.com.pe
+    zona: "Lima Metropolitana - zona por defecto del sitio"  # la corrida agrega el currentLocationId
+    canal: "tottus.com.pe"
+    # Primer nivel del núcleo (raíz CATG16049). Fuera: «Supermercado» y «Marca Tottus» (colecciones
+    # que repiten productos de las demás), vestuario, hogar, belleza, bebés y mascotas.
+    categorias:
+      - CATG16066  # Abarrotes
+      - CATG16065  # Desayunos
+      - CATG16061  # Lácteos
+      - CATG16059  # Confitería
+      - CATG16068  # Bebidas
+      - CATG16058  # Snacks
+      - CATG16050  # Frutas y Verduras
+      - CATG16062  # Productos Congelados
+      - CATG16076  # Carnes
+      - CATG16060  # Huevos y Fiambres
+      - CATG16056  # Repostería
+      - CATG16081  # Parrilla
+      - CATG16063  # Pastelería
+      - CATG16064  # Platos Preparados
+      - CATG16071  # Panadería
+      - CATG16069  # Bebidas Alcohólicas
+      - CATG16070  # Cervezas
+      - CATG16051  # Limpieza
+      - CATG16072  # Cuidado Personal
+      - CATG44261  # Cuidado Capilar
+    pausa_s: 2.0

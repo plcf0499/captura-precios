@@ -1,0 +1,108 @@
+# Captura diaria de precios (07:00 de Lima = 12:00 UTC).
+#
+# Este repositorio es público para usar los minutos gratuitos de GitHub Actions, pero los precios
+# NO se publican: se envían a un repositorio privado (variable DESTINO, rama `datos`) con el
+# secreto DESTINO_TOKEN. Por eso no se suben artefactos (en un repo público cualquiera podría
+# descargarlos) y todo corre en un solo job.
+#
+# Manual: Actions → «Captura diaria» → Run workflow. Con «prueba» captura 3 hojas por tienda,
+# muestra los conteos y no envía nada.
+name: Captura diaria
+
+on:
+  schedule:
+    - cron: "0 12 * * *"
+  workflow_dispatch:
+    inputs:
+      prueba:
+        description: "Prueba corta (3 hojas por tienda, no envía nada)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write  # solo para el latido semanal en estado/ (ver al final)
+
+concurrency:
+  group: captura-diaria
+  cancel-in-progress: false
+
+env:
+  DESTINO: ${{ vars.DESTINO || 'plcf0499/app-ipc-inei' }}
+  PYTHONUTF8: "1"
+
+jobs:
+  captura:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
+      - name: Instalar
+        run: uv sync --locked
+
+      - name: Plaza Vea
+        continue-on-error: true
+        run: uv run python -m captura_precios capturar --tienda plaza_vea ${{ inputs.prueba && '--max-hojas 3' || '' }}
+      - name: Wong
+        continue-on-error: true
+        run: uv run python -m captura_precios capturar --tienda wong ${{ inputs.prueba && '--max-hojas 3' || '' }}
+      - name: Metro
+        continue-on-error: true
+        run: uv run python -m captura_precios capturar --tienda metro ${{ inputs.prueba && '--max-hojas 3' || '' }}
+      - name: Tottus
+        continue-on-error: true
+        run: uv run python -m captura_precios capturar --tienda tottus ${{ inputs.prueba && '--max-hojas 3' || '' }}
+
+      - name: Enviar al repositorio privado
+        if: ${{ !inputs.prueba }}
+        env:
+          DESTINO_TOKEN: ${{ secrets.DESTINO_TOKEN }}
+        run: |
+          if [ -z "$DESTINO_TOKEN" ]; then echo "::error::Falta el secreto DESTINO_TOKEN"; exit 1; fi
+          url="https://x-access-token:${DESTINO_TOKEN}@github.com/${DESTINO}.git"
+          if git ls-remote --exit-code --heads "$url" datos >/dev/null 2>&1; then
+            git clone --quiet --depth 1 --branch datos "$url" almacen
+          else
+            git init --quiet -b datos almacen
+            git -C almacen remote add origin "$url"
+            printf '# Rama de datos\n\nCaptura diaria de precios del piloto IPC, enviada por el repositorio público captura-precios. El código está en main.\n' > almacen/README.md
+          fi
+          mkdir -p almacen/datos/ipc/parquet
+          cp -r data/ipc/parquet/. almacen/datos/ipc/parquet/
+          DATA_DIR="$PWD/almacen/datos" uv run python -m captura_precios registro | tee -a "$GITHUB_STEP_SUMMARY"
+          cd almacen
+          git config user.name "captura-precios[bot]"
+          git config user.email "captura-precios@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then echo "Sin cambios"; exit 0; fi
+          git commit --quiet -m "captura $(date -u +%F)"
+          for intento in 1 2 3; do
+            git push --quiet origin datos && exit 0
+            git pull --quiet --rebase origin datos || true
+          done
+          exit 1
+
+      - name: Resumen (sin precios)
+        if: always()
+        run: |
+          echo "### Productos capturados" >> "$GITHUB_STEP_SUMMARY"
+          for f in $(find data/ipc -name parte.parquet | sort); do
+            n=$(uv run python -c "import pyarrow.parquet as pq,sys;print(pq.ParquetFile(sys.argv[1]).metadata.num_rows)" "$f")
+            echo "- $(echo $f | sed 's#.*fecha=##; s#/tienda=# #; s#/parte.parquet##'): $n" >> "$GITHUB_STEP_SUMMARY"
+          done
+
+      # GitHub desactiva los flujos programados de un repo público tras 60 días sin actividad en
+      # el repo. Como los datos van a otro repo, aquí se deja un latido semanal (lunes) con la
+      # fecha y los conteos por tienda (sin precios).
+      - name: Latido semanal
+        if: ${{ !inputs.prueba && github.event_name == 'schedule' }}
+        run: |
+          [ "$(date -u +%u)" = "1" ] || exit 0
+          mkdir -p estado
+          { echo "ultima_captura: $(date -u +%F)"; for f in $(find data/ipc/parquet -name parte.parquet | sort); do
+              n=$(uv run python -c "import pyarrow.parquet as pq,sys;print(pq.ParquetFile(sys.argv[1]).metadata.num_rows)" "$f")
+              echo "$(echo $f | sed 's#.*tienda=##; s#/parte.parquet##'): $n"; done; } > estado/latido.txt
+          git config user.name "captura-precios[bot]"
+          git config user.email "captura-precios@users.noreply.github.com"
+          git add estado/latido.txt
+          git diff --cached --quiet || { git commit --quiet -m "latido $(date -u +%F)"; git push --quiet; }

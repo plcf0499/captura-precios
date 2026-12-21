@@ -4,10 +4,10 @@
 # Este repositorio es público para usar los minutos gratuitos de GitHub Actions, pero los precios
 # NO se publican: se envían a un repositorio privado (variable DESTINO, rama `datos`) con el
 # secreto DESTINO_TOKEN. Por eso no se suben artefactos (en un repo público cualquiera podría
-# descargarlos) y todo corre en un solo job.
+# descargarlos). La captura y la entrega comparten un solo job.
 #
 # Manual: Actions → «Captura diaria» → Run workflow. Con «prueba» captura 3 hojas por tienda,
-# muestra los conteos y no envía nada.
+# muestra los conteos y no envía nada. «solo_acceso» verifica el destino sin capturar.
 name: Captura diaria
 
 on:
@@ -19,9 +19,13 @@ on:
         description: "Prueba corta (3 hojas por tienda, no envía nada)"
         type: boolean
         default: true
+      solo_acceso:
+        description: "Solo verificar acceso de lectura a la rama privada datos"
+        type: boolean
+        default: false
 
 permissions:
-  contents: write  # solo para el latido semanal en estado/ (ver al final)
+  contents: read
 
 concurrency:
   group: captura-diaria
@@ -32,7 +36,36 @@ env:
   PYTHONUTF8: "1"
 
 jobs:
+  verificar_destino:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions: {}
+    steps:
+      - name: Verificar acceso al destino privado
+        if: ${{ !inputs.prueba || inputs.solo_acceso }}
+        env:
+          DESTINO_TOKEN: ${{ secrets.DESTINO_TOKEN }}
+          GIT_TERMINAL_PROMPT: "0"
+        run: |
+          if [ -z "$DESTINO_TOKEN" ]; then echo "::error::Falta el secreto DESTINO_TOKEN"; exit 1; fi
+          url="https://x-access-token:${DESTINO_TOKEN}@github.com/${DESTINO}.git"
+          if git ls-remote --exit-code --heads "$url" refs/heads/datos >/dev/null 2>&1; then
+            echo "Acceso de lectura a la rama datos confirmado"
+          else
+            rc=$?
+            if [ "$rc" -eq 2 ]; then
+              echo "::error::El repositorio responde, pero no existe la rama datos"
+            else
+              echo "::error::Sin acceso de lectura al destino privado; revisar DESTINO_TOKEN"
+            fi
+            exit 1
+          fi
+
   captura:
+    needs: verificar_destino
+    if: ${{ !inputs.solo_acceso }}
+    permissions:
+      contents: write  # solo para el latido semanal en estado/
     runs-on: ubuntu-latest
     timeout-minutes: 220
     steps:
@@ -62,19 +95,18 @@ jobs:
         if: ${{ !inputs.prueba }}
         env:
           DESTINO_TOKEN: ${{ secrets.DESTINO_TOKEN }}
+          GIT_TERMINAL_PROMPT: "0"
+          # Vacía la cabecera de checkout solo durante el envío privado.
+          # El latido posterior sigue autenticado en el repositorio público.
+          GIT_CONFIG_COUNT: "1"
+          GIT_CONFIG_KEY_0: http.https://github.com/.extraheader
+          GIT_CONFIG_VALUE_0: ""
         run: |
           if [ -z "$DESTINO_TOKEN" ]; then echo "::error::Falta el secreto DESTINO_TOKEN"; exit 1; fi
           url="https://x-access-token:${DESTINO_TOKEN}@github.com/${DESTINO}.git"
-          # Primero, ¿hay acceso? (token vencido o sin permiso ≠ rama inexistente)
-          if ! git ls-remote "$url" >/dev/null 2>&1; then
-            echo "::error::Sin acceso a ${DESTINO}: revisar o renovar el secreto DESTINO_TOKEN"; exit 1
-          fi
-          if git ls-remote --exit-code --heads "$url" datos >/dev/null 2>&1; then
-            git clone --quiet --depth 1 --branch datos "$url" almacen
-          else
-            git init --quiet -b datos almacen
-            git -C almacen remote add origin "$url"
-            printf '# Rama de datos\n\nCaptura diaria de precios del piloto IPC, enviada por el repositorio público captura-precios. El código está en main.\n' > almacen/README.md
+          if ! git clone --quiet --depth 1 --branch datos "$url" almacen >/dev/null 2>&1; then
+            echo "::error::No se pudo clonar la rama privada datos"
+            exit 1
           fi
           mkdir -p almacen/datos/ipc/parquet
           # No pisa una captura mejor ya guardada del mismo día y tienda (p. ej. un reintento parcial).

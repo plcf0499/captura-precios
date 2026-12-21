@@ -11,9 +11,6 @@
 name: Captura diaria
 
 on:
-  push:
-    branches: ['fix/ipc-acceso-privado']
-    paths: ['.github/workflows/captura-diaria.yml']
   schedule:
     - cron: "13 12 * * *"
   workflow_dispatch:
@@ -66,7 +63,7 @@ jobs:
 
   captura:
     needs: verificar_destino
-    if: ${{ github.event_name != 'push' && !inputs.solo_acceso }}
+    if: ${{ !inputs.solo_acceso }}
     permissions:
       contents: write  # solo para el latido semanal en estado/
     runs-on: ubuntu-latest
@@ -158,31 +155,3 @@ jobs:
           git config user.email "captura-precios@users.noreply.github.com"
           git add estado/latido.txt
           git diff --cached --quiet || { git commit --quiet -m "latido $(date -u +%F)"; git push --quiet; }
-
-  comprobar_envio_sin_escribir:
-    if: ${{ github.event_name == 'push' }}
-    needs: verificar_destino
-    runs-on: ubuntu-latest
-    timeout-minutes: 4
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      - name: Ensayar envío privado sin cambios
-        env:
-          DESTINO_TOKEN: ${{ secrets.DESTINO_TOKEN }}
-          GIT_TERMINAL_PROMPT: "0"
-          GIT_CONFIG_COUNT: "1"
-          GIT_CONFIG_KEY_0: http.https://github.com/.extraheader
-          GIT_CONFIG_VALUE_0: ""
-        run: |
-          url="https://x-access-token:${DESTINO_TOKEN}@github.com/${DESTINO}.git"
-          temporal="$(mktemp -d)"
-          trap 'rm -rf "$temporal"' EXIT
-          if ! git clone --quiet --depth 1 --branch datos "$url" "$temporal/datos" >/dev/null 2>&1; then
-            echo "::error::Falló el clon privado con las credenciales aisladas"; exit 1
-          fi
-          if ! git -C "$temporal/datos" push --dry-run --quiet origin HEAD:refs/heads/datos >/dev/null 2>&1; then
-            echo "::error::GitHub no aceptó el simulacro de push privado; revisar permisos de escritura"; exit 1
-          fi
-          echo "Clon y simulacro de push privado correctos; no se escribió nada"
